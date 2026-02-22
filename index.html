@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Telegram Bot Workflow</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@300;400;600&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #020b12;
+    color: #e0f0ee;
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* Animated background grid */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(13,148,136,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(13,148,136,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    animation: gridMove 20s linear infinite;
+    pointer-events: none;
+  }
+  @keyframes gridMove {
+    0% { transform: translateY(0); }
+    100% { transform: translateY(40px); }
+  }
+
+  .title-block {
+    text-align: center;
+    padding: 40px 20px 20px;
+    position: relative;
+  }
+  .title-block h1 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: #0D9488;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  .title-block p {
+    font-size: 0.85rem;
+    color: #4a8a84;
+    margin-top: 6px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .diagram {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px 30px 50px;
+    position: relative;
+  }
+
+  /* ── SECTION LABELS ── */
+  .section-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: #0D9488;
+    margin-bottom: 12px;
+    padding-left: 4px;
+    opacity: 0.7;
+  }
+
+  /* ── NODES ── */
+  .node {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    position: relative;
+    cursor: default;
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  .node:hover { transform: translateY(-3px); }
+
+  .node-icon {
+    font-size: 1.6rem;
+    line-height: 1;
+    margin-bottom: 6px;
+  }
+  .node-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-align: center;
+    line-height: 1.3;
+  }
+  .node-sub {
+    font-size: 0.62rem;
+    color: #4a8a84;
+    text-align: center;
+    margin-top: 3px;
+    font-family: 'Inter', sans-serif;
+    line-height: 1.3;
+  }
+
+  /* Node colors */
+  .n-trigger  { background: rgba(13,148,136,0.12); border: 1.5px solid rgba(13,148,136,0.5); color: #14B8A6; box-shadow: 0 0 20px rgba(13,148,136,0.15); }
+  .n-process  { background: rgba(6,78,59,0.2); border: 1.5px solid rgba(13,148,136,0.3); color: #6ee7b7; }
+  .n-decision { background: rgba(245,158,11,0.1); border: 1.5px solid rgba(245,158,11,0.4); color: #fbbf24; }
+  .n-external { background: rgba(99,102,241,0.1); border: 1.5px solid rgba(99,102,241,0.35); color: #a5b4fc; }
+  .n-output   { background: rgba(34,197,94,0.1); border: 1.5px solid rgba(34,197,94,0.35); color: #86efac; }
+  .n-error    { background: rgba(239,68,68,0.1); border: 1.5px solid rgba(239,68,68,0.35); color: #fca5a5; }
+
+  /* ── ARROWS ── */
+  .arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .arrow-h {
+    flex-direction: row;
+    gap: 0;
+  }
+  .arrow-line {
+    height: 2px;
+    background: linear-gradient(90deg, rgba(13,148,136,0.3), rgba(13,148,136,0.8));
+    flex: 1;
+    position: relative;
+  }
+  .arrow-line::after {
+    content: '▶';
+    position: absolute;
+    right: -8px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 10px;
+    color: #0D9488;
+  }
+  .arrow-v-line {
+    width: 2px;
+    background: linear-gradient(180deg, rgba(13,148,136,0.3), rgba(13,148,136,0.8));
+    height: 100%;
+    position: relative;
+  }
+  .arrow-v-line::after {
+    content: '▼';
+    position: absolute;
+    bottom: -10px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: #0D9488;
+  }
+  .arrow-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6rem;
+    color: #0D9488;
+    position: absolute;
+    top: -16px;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    background: #020b12;
+    padding: 0 4px;
+  }
+
+  /* ── LAYOUT ROWS ── */
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    margin-bottom: 0;
+  }
+  .row-center { justify-content: center; }
+  .col { display: flex; flex-direction: column; align-items: center; }
+
+  /* ── BOXES ── */
+  .box {
+    border: 1px solid rgba(13,148,136,0.2);
+    border-radius: 16px;
+    padding: 16px;
+    background: rgba(13,148,136,0.03);
+    position: relative;
+  }
+  .box-label {
+    position: absolute;
+    top: -10px;
+    left: 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.62rem;
+    color: #0D9488;
+    background: #020b12;
+    padding: 0 6px;
+    letter-spacing: 1px;
+  }
+
+  /* ── BRANCH ── */
+  .branch-container {
+    display: flex;
+    gap: 20px;
+    align-items: flex-start;
+  }
+  .branch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+  }
+  .branch-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    padding: 3px 10px;
+    border-radius: 20px;
+    margin-bottom: 4px;
+    font-weight: 600;
+  }
+  .branch-yes { background: rgba(13,148,136,0.15); color: #14B8A6; border: 1px solid rgba(13,148,136,0.3); }
+  .branch-no  { background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); }
+
+  /* node sizes */
+  .sz-sm { width: 90px; height: 78px; padding: 10px 8px; }
+  .sz-md { width: 110px; height: 88px; padding: 12px 10px; }
+  .sz-lg { width: 130px; height: 95px; padding: 14px 12px; }
+
+  /* gap helpers */
+  .gap-arrow { width: 36px; flex-shrink: 0; position: relative; }
+  .gap-arrow-h { height: 36px; width: 2px; position: relative; align-self: stretch; }
+
+  /* commands list */
+  .commands {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .cmd {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    background: rgba(13,148,136,0.12);
+    border: 1px solid rgba(13,148,136,0.3);
+    color: #14B8A6;
+    padding: 3px 9px;
+    border-radius: 6px;
+  }
+
+  .divider {
+    width: 2px;
+    background: rgba(13,148,136,0.25);
+    align-self: stretch;
+    margin: 0 8px;
+    border-radius: 2px;
+  }
+
+  /* glow pulse on trigger node */
+  .n-trigger { animation: pulse 3s ease-in-out infinite; }
+  @keyframes pulse {
+    0%,100% { box-shadow: 0 0 20px rgba(13,148,136,0.15); }
+    50% { box-shadow: 0 0 35px rgba(13,148,136,0.4); }
+  }
+
+  /* fade in */
+  .diagram > * {
+    animation: fadeIn 0.6s ease both;
+  }
+  @keyframes fadeIn {
+    from { opacity:0; transform: translateY(12px); }
+    to { opacity:1; transform: translateY(0); }
+  }
+
+  /* ── FLOW ROWS ── */
+  .flow {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .connector-v {
+    display: flex;
+    justify-content: center;
+    height: 30px;
+    position: relative;
+  }
+  .connector-v::before {
+    content: '';
+    width: 2px;
+    height: 100%;
+    background: linear-gradient(180deg, rgba(13,148,136,0.4), rgba(13,148,136,0.8));
+    display: block;
+  }
+  .connector-v::after {
+    content: '▼';
+    position: absolute;
+    bottom: -2px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 9px;
+    color: #0D9488;
+  }
+
+  .connector-h {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 50px;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .connector-h::before {
+    content: '';
+    height: 2px;
+    width: 100%;
+    background: linear-gradient(90deg, rgba(13,148,136,0.4), rgba(13,148,136,0.8));
+    display: block;
+  }
+  .connector-h::after {
+    content: '▶';
+    position: absolute;
+    right: -4px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 9px;
+    color: #0D9488;
+  }
+  .connector-h.yellow::before { background: linear-gradient(90deg, rgba(245,158,11,0.4), rgba(245,158,11,0.8)); }
+  .connector-h.yellow::after { color: #fbbf24; }
+</style>
+</head>
+<body>
+
+<div class="title-block">
+  <h1>🤖 Telegram Bot — Схема Workflow</h1>
+  <p>// AI Assistant · n8n · принцип роботи</p>
+</div>
+
+<div class="diagram">
+
+  <!-- ROW 1: Trigger -->
+  <div style="display:flex; justify-content:center; margin-bottom:0;">
+    <div class="node n-trigger sz-lg" style="width:160px;">
+      <div class="node-icon">✈️</div>
+      <div class="node-label">Telegram Trigger</div>
+      <div class="node-sub">отримує повідомлення</div>
+    </div>
+  </div>
+
+  <div class="connector-v"></div>
+
+  <!-- ROW 2: Normalize -->
+  <div style="display:flex; justify-content:center; margin-bottom:0;">
+    <div class="node n-process sz-md">
+      <div class="node-icon">⚙️</div>
+      <div class="node-label">Normalize Input</div>
+      <div class="node-sub">chat_id, текст, дата</div>
+    </div>
+  </div>
+
+  <div class="connector-v"></div>
+
+  <!-- ROW 3: Decision — command? -->
+  <div style="display:flex; justify-content:center; margin-bottom:0;">
+    <div class="node n-decision sz-md" style="width:130px;">
+      <div class="node-icon">❓</div>
+      <div class="node-label">Це команда?</div>
+      <div class="node-sub">починається з /</div>
+    </div>
+  </div>
+
+  <!-- BRANCH SPLIT -->
+  <div style="display:flex; justify-content:center; margin: 4px 0 0;">
+    <!-- left line to command branch -->
+    <div style="display:flex; flex-direction:column; align-items:flex-end; width:280px;">
+      <div style="width:2px; height:20px; background:rgba(13,148,136,0.5); margin-right:0; align-self:center;"></div>
+      <div style="display:flex; align-items:center; width:100%; justify-content:flex-end;">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:0.6rem;color:#14B8A6;margin-right:4px;">ТАК /команда</span>
+        <div style="height:2px; width:100%; background:linear-gradient(90deg, rgba(13,148,136,0.8), rgba(13,148,136,0.3));"></div>
+        <span style="color:#0D9488; font-size:9px;">◀</span>
+      </div>
+    </div>
+
+    <div style="width:2px; background:rgba(13,148,136,0.2); margin:0 10px;"></div>
+
+    <!-- right line to text branch -->
+    <div style="display:flex; flex-direction:column; align-items:flex-start; width:280px;">
+      <div style="width:2px; height:20px; background:rgba(245,158,11,0.5); align-self:center;"></div>
+      <div style="display:flex; align-items:center; width:100%;">
+        <span style="color:#fbbf24; font-size:9px;">▶</span>
+        <div style="height:2px; width:100%; background:linear-gradient(90deg, rgba(245,158,11,0.3), rgba(245,158,11,0.8));"></div>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:0.6rem;color:#fbbf24;margin-left:4px;">НІ вільний текст</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TWO BRANCHES -->
+  <div style="display:flex; gap:20px; align-items:flex-start; margin-top:0;">
+
+    <!-- LEFT BRANCH: Commands -->
+    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:0;">
+      <div class="box" style="width:100%; margin-top:8px;">
+        <span class="box-label">COMMAND ROUTER</span>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; justify-content:center; padding-top:6px;">
+          <span class="cmd">/week</span>
+          <span class="cmd">/month</span>
+          <span class="cmd">/year</span>
+          <span class="cmd">/stats</span>
+          <span class="cmd">/categories</span>
+          <span class="cmd">/compare</span>
+          <span class="cmd">/help</span>
+          <span class="cmd">/start</span>
+        </div>
+      </div>
+
+      <div class="connector-v"></div>
+
+      <div class="node n-process sz-md" style="width:200px;">
+        <div class="node-icon">📅</div>
+        <div class="node-label">Рахує дати</div>
+        <div class="node-sub">startDate → endDate</div>
+      </div>
+
+      <div class="connector-v"></div>
+
+      <div class="node n-external sz-md" style="width:200px;">
+        <div class="node-icon">📊</div>
+        <div class="node-label">Tool_Get_Call_Stats</div>
+        <div class="node-sub">HTTP POST → статистика</div>
+      </div>
+
+      <div class="connector-v"></div>
+
+      <div class="node n-process sz-md" style="width:200px;">
+        <div class="node-icon">📝</div>
+        <div class="node-label">Format Stats Reply</div>
+        <div class="node-sub">форматує відповідь</div>
+      </div>
+    </div>
+
+    <!-- DIVIDER -->
+    <div class="divider" style="margin-top:8px;"></div>
+
+    <!-- RIGHT BRANCH: Free text -->
+    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:0;">
+
+      <div class="connector-v" style="margin-top:8px;"></div>
+
+      <div class="node n-external sz-md" style="width:200px;">
+        <div class="node-icon">🤖</div>
+        <div class="node-label">GPT-4o-mini</div>
+        <div class="node-sub">розуміє природну мову</div>
+      </div>
+
+      <div class="connector-v"></div>
+
+      <div class="node n-decision sz-sm" style="width:200px;">
+        <div class="node-icon">🔍</div>
+        <div class="node-label">Потрібна статистика?</div>
+      </div>
+
+      <div style="display:flex; gap:12px; margin-top:4px; width:100%;">
+        <!-- YES -->
+        <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:0;">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:0.6rem;color:#14B8A6;margin-bottom:4px;">ТАК</span>
+          <div class="node n-external" style="width:88px; height:72px; padding:8px;">
+            <div class="node-icon" style="font-size:1.2rem;">📊</div>
+            <div class="node-label" style="font-size:0.62rem;">Tool_Get_Stats</div>
+          </div>
+          <div class="connector-v" style="height:20px;"></div>
+          <div class="node n-process" style="width:88px; height:72px; padding:8px;">
+            <div class="node-icon" style="font-size:1.2rem;">✨</div>
+            <div class="node-label" style="font-size:0.62rem;">GPT форматує</div>
+          </div>
+        </div>
+        <!-- NO -->
+        <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:0;">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:0.6rem;color:#fbbf24;margin-bottom:4px;">НІ</span>
+          <div class="node n-process" style="width:88px; height:72px; padding:8px;">
+            <div class="node-icon" style="font-size:1.2rem;">💬</div>
+            <div class="node-label" style="font-size:0.62rem;">GPT відповідає сам</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- MERGE → Send -->
+  <div class="connector-v" style="margin-top:8px;"></div>
+
+  <div style="display:flex; justify-content:center;">
+    <div class="node n-output" style="width:200px; height:88px; padding:12px;">
+      <div class="node-icon">📤</div>
+      <div class="node-label">Telegram Send</div>
+      <div class="node-sub">відправляє відповідь користувачу</div>
+    </div>
+  </div>
+
+  <!-- Error Handler note -->
+  <div style="display:flex; justify-content:flex-end; margin-top:20px;">
+    <div class="node n-error" style="width:220px; height:78px; padding:10px;">
+      <div class="node-icon" style="font-size:1.2rem;">🚨</div>
+      <div class="node-label" style="font-size:0.68rem;">Global Error Handler</div>
+      <div class="node-sub">якщо помилка → пише тобі в Telegram</div>
+    </div>
+  </div>
+
+</div>
+
+</body>
+</html>
